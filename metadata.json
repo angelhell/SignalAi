@@ -1,0 +1,6 @@
+{
+  "name": "Signal Five",
+  "description": "Structured daily AI curation pipeline filtering developments into five high-signal stories formatted for 60-second audio and script delivery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
