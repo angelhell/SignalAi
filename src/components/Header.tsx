@@ -8,6 +8,7 @@ interface HeaderProps {
 
 const NAV_ITEMS: Array<{ id: AppSection; label: string }> = [
   { id: 'briefing', label: 'Briefing' },
+  { id: 'video', label: '60s Video' },
   { id: 'script', label: '60s Script' },
   { id: 'pipeline', label: 'Pipeline' },
   { id: 'archive', label: 'Archive' },

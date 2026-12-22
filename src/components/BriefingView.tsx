@@ -7,6 +7,7 @@ interface BriefingViewProps {
   segments: TimedSegment[];
   activeStoryIndex: number;
   onPlayStory: (storyIndex: number) => void;
+  onOpenVideo: () => void;
   onOpenScript: () => void;
   onOpenPipeline: () => void;
 }
@@ -16,6 +17,7 @@ export function BriefingView({
   segments,
   activeStoryIndex,
   onPlayStory,
+  onOpenVideo,
   onOpenScript,
   onOpenPipeline,
 }: BriefingViewProps) {
@@ -54,20 +56,27 @@ export function BriefingView({
           </span>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <button
             type="button"
             onClick={onOpenPipeline}
             className="font-medium text-stone-700 underline underline-offset-4 hover:text-stone-900 whitespace-nowrap"
           >
-            Inspect filter log
+            Shortlist &amp; pipeline
           </button>
           <button
             type="button"
             onClick={onOpenScript}
-            className="font-medium text-[#1E3A8A] underline underline-offset-4 hover:text-[#172D6E] whitespace-nowrap"
+            className="font-medium text-stone-700 underline underline-offset-4 hover:text-stone-900 whitespace-nowrap"
           >
             Open 60s script
+          </button>
+          <button
+            type="button"
+            onClick={onOpenVideo}
+            className="font-medium text-[#1E3A8A] underline underline-offset-4 hover:text-[#172D6E] whitespace-nowrap"
+          >
+            Watch 60s video
           </button>
         </div>
       </div>

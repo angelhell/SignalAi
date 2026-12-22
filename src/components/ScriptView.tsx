@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Check, Copy, Download, Play } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import type { BriefingEdition, TimedSegment } from '../types/briefing';
 import { formatExportScript, getTotalScriptStats } from '../utils/curation';
 
@@ -8,12 +16,17 @@ interface ScriptViewProps {
   segments: TimedSegment[];
   speed: number;
   activeStoryIndex: number;
+  isAiBalancing: boolean;
+  aiBalanceError: string | null;
+  onClearAiBalanceError: () => void;
   onPlayStory: (storyIndex: number) => void;
   onUpdateScriptLine: (
     segmentKind: 'intro' | 'story' | 'outro',
     storyIndex: number,
     newText: string
   ) => void;
+  onAutoBalance: () => void;
+  onAiBalance: () => void;
 }
 
 export function ScriptView({
@@ -21,8 +34,13 @@ export function ScriptView({
   segments,
   speed,
   activeStoryIndex,
+  isAiBalancing,
+  aiBalanceError,
+  onClearAiBalanceError,
   onPlayStory,
   onUpdateScriptLine,
+  onAutoBalance,
+  onAiBalance,
 }: ScriptViewProps) {
   const [copied, setCopied] = useState(false);
   const stats = getTotalScriptStats(edition, speed);
@@ -34,7 +52,6 @@ export function ScriptView({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback copy via temporary textarea
       const ta = document.createElement('textarea');
       ta.value = text;
       document.body.appendChild(ta);
@@ -60,7 +77,7 @@ export function ScriptView({
   return (
     <section aria-label="60-Second Video and Audio Script" className="space-y-6">
       {/* Script budget header */}
-      <div className="flex flex-col gap-4 border-y border-stone-200 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 border-y border-stone-200 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-1">
           <h2 className="font-editorial text-xl font-medium text-stone-900">
             60-Second Delivery Script
@@ -73,7 +90,10 @@ export function ScriptView({
               {stats.formattedDuration}
             </span>{' '}
             estimated runtime ·{' '}
-            <span className="font-mono tabular-nums font-medium text-stone-900">
+            <span
+              data-testid="script-wordcount"
+              className="font-mono tabular-nums font-medium text-stone-900"
+            >
               {stats.totalWords}
             </span>{' '}
             words at {speed.toFixed(speed % 1 === 0 ? 1 : 2)}x pace ·{' '}
@@ -83,17 +103,47 @@ export function ScriptView({
               }
             >
               {stats.withinTargetWindow
-                ? 'Within 60s target window'
-                : 'Outside 45s–70s target window'}
+                ? 'Within 55s–63s target window'
+                : 'Outside 55s–63s target window'}
             </span>
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onAutoBalance}
+            data-testid="auto-balance-60s"
+            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-[#1E3A8A] bg-[#1E3A8A]/10 px-3 text-xs font-medium text-[#1E3A8A] transition-colors hover:bg-[#1E3A8A]/15 whitespace-nowrap"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Auto-Balance 60s</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onAiBalance}
+            disabled={isAiBalancing}
+            data-testid="ai-balance-60s"
+            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-stone-200 bg-white px-3 text-xs font-medium text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-60 whitespace-nowrap"
+          >
+            {isAiBalancing ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Rewriting</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>AI Tighten 60s</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-stone-200 bg-white px-3.5 text-xs font-medium text-stone-800 transition-colors hover:bg-stone-50 whitespace-nowrap"
+            className="inline-flex h-10 items-center gap-1.5 rounded-md border border-stone-200 bg-white px-3 text-xs font-medium text-stone-800 transition-colors hover:bg-stone-50 whitespace-nowrap"
           >
             {copied ? (
               <>
@@ -107,16 +157,33 @@ export function ScriptView({
               </>
             )}
           </button>
+
           <button
             type="button"
             onClick={handleDownload}
-            className="inline-flex h-10 items-center gap-1.5 rounded-md bg-stone-900 px-3.5 text-xs font-medium text-white transition-colors hover:bg-stone-800 whitespace-nowrap"
+            className="inline-flex h-10 items-center gap-1.5 rounded-md bg-stone-900 px-3 text-xs font-medium text-white transition-colors hover:bg-stone-800 whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export .txt</span>
           </button>
         </div>
       </div>
+
+      {aiBalanceError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span>{aiBalanceError}</span>
+          <button
+            type="button"
+            onClick={onClearAiBalanceError}
+            className="self-start sm:self-center font-medium text-amber-900 underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Timed teleprompter segments */}
       <div className="divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">

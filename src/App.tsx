@@ -6,11 +6,42 @@ import { CurateModal } from './components/CurateModal';
 import { Header } from './components/Header';
 import { PipelineView } from './components/PipelineView';
 import { ScriptView } from './components/ScriptView';
+import { VideoPlayerView } from './components/VideoPlayerView';
 import { SEED_EDITIONS } from './data/seedEdition';
 import { useBriefingAudio } from './hooks/useBriefingAudio';
-import type { AppSection, BriefingEdition } from './types/briefing';
+import type {
+  AppSection,
+  BriefingEdition,
+  VisualMotif,
+} from './types/briefing';
+import {
+  autoBalanceEditionTo60Seconds,
+  BASELINE_WORDS_PER_MINUTE,
+  ensureShortlist,
+  moveSelectedStory,
+  normalizeOrdinalPrefix,
+  swapCandidateIntoSlot,
+} from './utils/curation';
 
 const STORAGE_KEY = 'signal-five-editions-v1';
+
+function hydrateEdition(ed: BriefingEdition): BriefingEdition {
+  const seedMatch = SEED_EDITIONS.find((s) => s.id === ed.id);
+  const shortlist =
+    ed.shortlist && ed.shortlist.length >= 6
+      ? ed.shortlist
+      : seedMatch?.shortlist ?? ensureShortlist(ed);
+  return {
+    ...ed,
+    shortlist,
+    stories: ed.stories.map((st) => ({
+      ...st,
+      visualMotif:
+        st.visualMotif ??
+        seedMatch?.stories.find((s) => s.id === st.id)?.visualMotif,
+    })),
+  };
+}
 
 function loadSavedEditions(): BriefingEdition[] {
   try {
@@ -18,7 +49,7 @@ function loadSavedEditions(): BriefingEdition[] {
     if (!raw) return SEED_EDITIONS;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      return parsed.map((ed) => hydrateEdition(ed as BriefingEdition));
     }
   } catch {
     // Fallback to seed editions if localStorage is unavailable or malformed
@@ -35,6 +66,8 @@ export default function App() {
   const [isCurateOpen, setIsCurateOpen] = useState(false);
   const [isCurating, setIsCurating] = useState(false);
   const [curateError, setCurateError] = useState<string | null>(null);
+  const [isAiBalancing, setIsAiBalancing] = useState(false);
+  const [aiBalanceError, setAiBalanceError] = useState<string | null>(null);
 
   const activeEdition =
     editions.find((e) => e.id === activeEditionId) ??
@@ -66,10 +99,126 @@ export default function App() {
           if (segmentKind === 'outro') {
             return { ...ed, outroLine: newText };
           }
+          const targetStoryId = ed.stories[storyIndex]?.id;
           return {
             ...ed,
             stories: ed.stories.map((st, idx) =>
               idx === storyIndex ? { ...st, scriptLine: newText } : st
+            ),
+            shortlist: ed.shortlist?.map((c) =>
+              c.id === targetStoryId ? { ...c, scriptLine: newText } : c
+            ),
+          };
+        })
+      );
+    },
+    [activeEdition.id]
+  );
+
+  const handleSwapCandidate = useCallback(
+    (candidateId: string, targetRank: 1 | 2 | 3 | 4 | 5) => {
+      setEditions((prev) =>
+        prev.map((ed) =>
+          ed.id === activeEdition.id
+            ? swapCandidateIntoSlot(ed, candidateId, targetRank)
+            : ed
+        )
+      );
+    },
+    [activeEdition.id]
+  );
+
+  const handleMoveStory = useCallback(
+    (storyId: string, direction: -1 | 1) => {
+      setEditions((prev) =>
+        prev.map((ed) =>
+          ed.id === activeEdition.id
+            ? moveSelectedStory(ed, storyId, direction)
+            : ed
+        )
+      );
+    },
+    [activeEdition.id]
+  );
+
+  const handleAutoBalanceScript = useCallback(() => {
+    setAiBalanceError(null);
+    setEditions((prev) =>
+      prev.map((ed) =>
+        ed.id === activeEdition.id
+          ? autoBalanceEditionTo60Seconds(ed, audio.speed)
+          : ed
+      )
+    );
+  }, [activeEdition.id, audio.speed]);
+
+  const handleAiBalanceScript = useCallback(async () => {
+    setIsAiBalancing(true);
+    setAiBalanceError(null);
+    try {
+      const targetWords = Math.round(BASELINE_WORDS_PER_MINUTE * audio.speed);
+      const response = await fetch('/api/balance-script', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          introLine: activeEdition.introLine,
+          scriptLines: activeEdition.stories.map((s) => s.scriptLine),
+          outroLine: activeEdition.outroLine,
+          targetWords,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to balance script with AI.');
+      }
+
+      const nextLines = (data.scriptLines as string[]).map((line, idx) =>
+        normalizeOrdinalPrefix(line, idx)
+      );
+
+      setEditions((prev) =>
+        prev.map((ed) => {
+          if (ed.id !== activeEdition.id) return ed;
+          const updatedStories = ed.stories.map((st, idx) => ({
+            ...st,
+            scriptLine: nextLines[idx] ?? st.scriptLine,
+          }));
+          const lineMap = new Map(updatedStories.map((s) => [s.id, s.scriptLine]));
+          return {
+            ...ed,
+            introLine: String(data.introLine || ed.introLine),
+            outroLine: String(data.outroLine || ed.outroLine),
+            stories: updatedStories,
+            shortlist: ed.shortlist?.map((c) =>
+              lineMap.has(c.id) ? { ...c, scriptLine: lineMap.get(c.id)! } : c
+            ),
+          };
+        })
+      );
+    } catch (err) {
+      setAiBalanceError(
+        err instanceof Error ? err.message : 'Unable to rewrite script.'
+      );
+    } finally {
+      setIsAiBalancing(false);
+    }
+  }, [activeEdition, audio.speed]);
+
+  const handleUpdateStoryVisual = useCallback(
+    (
+      storyId: string,
+      patch: { visualMotif?: VisualMotif; customImageUrl?: string | undefined }
+    ) => {
+      setEditions((prev) =>
+        prev.map((ed) => {
+          if (ed.id !== activeEdition.id) return ed;
+          return {
+            ...ed,
+            stories: ed.stories.map((st) =>
+              st.id === storyId ? { ...st, ...patch } : st
+            ),
+            shortlist: ed.shortlist?.map((c) =>
+              c.id === storyId ? { ...c, ...patch } : c
             ),
           };
         })
@@ -100,7 +249,7 @@ export default function App() {
       if (!response.ok) {
         throw new Error(data.error || 'Failed to run curation pipeline.');
       }
-      const created = data.edition as BriefingEdition;
+      const created = hydrateEdition(data.edition as BriefingEdition);
       setEditions((prev) => [created, ...prev]);
       setActiveEditionId(created.id);
       setActiveSection('briefing');
@@ -163,27 +312,29 @@ export default function App() {
           </p>
         </section>
 
-        {/* Persistent Minimal Audio Player */}
-        <AudioDeck
-          edition={activeEdition}
-          engineMode={audio.engineMode}
-          onSwitchEngine={audio.switchEngine}
-          voice={audio.voice}
-          onChangeVoice={audio.setVoice}
-          speed={audio.speed}
-          onChangeSpeed={audio.changeSpeed}
-          isPlaying={audio.isPlaying}
-          isSynthesizing={audio.isSynthesizing}
-          ttsError={audio.ttsError}
-          onClearTtsError={audio.clearTtsError}
-          currentTimeSec={audio.currentTimeSec}
-          effectiveTotalSec={audio.effectiveTotalSec}
-          activeStoryIndex={audio.activeStoryIndex}
-          studioAudioUrl={audio.studioAudioUrl}
-          onTogglePlay={audio.togglePlay}
-          onSeek={audio.seekTo}
-          onSkipStory={audio.skipStory}
-        />
+        {/* Persistent Minimal Audio Player (hidden on Video view where unified Video+Audio stage renders) */}
+        {activeSection !== 'video' && (
+          <AudioDeck
+            edition={activeEdition}
+            engineMode={audio.engineMode}
+            onSwitchEngine={audio.switchEngine}
+            voice={audio.voice}
+            onChangeVoice={audio.setVoice}
+            speed={audio.speed}
+            onChangeSpeed={audio.changeSpeed}
+            isPlaying={audio.isPlaying}
+            isSynthesizing={audio.isSynthesizing}
+            ttsError={audio.ttsError}
+            onClearTtsError={audio.clearTtsError}
+            currentTimeSec={audio.currentTimeSec}
+            effectiveTotalSec={audio.effectiveTotalSec}
+            activeStoryIndex={audio.activeStoryIndex}
+            studioAudioUrl={audio.studioAudioUrl}
+            onTogglePlay={audio.togglePlay}
+            onSeek={audio.seekTo}
+            onSkipStory={audio.skipStory}
+          />
+        )}
 
         {/* Active View Content */}
         {activeSection === 'briefing' && (
@@ -192,8 +343,37 @@ export default function App() {
             segments={audio.segments}
             activeStoryIndex={audio.activeStoryIndex}
             onPlayStory={audio.jumpToStory}
+            onOpenVideo={() => setActiveSection('video')}
             onOpenScript={() => setActiveSection('script')}
             onOpenPipeline={() => setActiveSection('pipeline')}
+          />
+        )}
+
+        {activeSection === 'video' && (
+          <VideoPlayerView
+            edition={activeEdition}
+            segments={audio.segments}
+            engineMode={audio.engineMode}
+            onSwitchEngine={audio.switchEngine}
+            voice={audio.voice}
+            onChangeVoice={audio.setVoice}
+            speed={audio.speed}
+            onChangeSpeed={audio.changeSpeed}
+            isPlaying={audio.isPlaying}
+            isSynthesizing={audio.isSynthesizing}
+            ttsError={audio.ttsError}
+            onClearTtsError={audio.clearTtsError}
+            currentTimeSec={audio.currentTimeSec}
+            effectiveTotalSec={audio.effectiveTotalSec}
+            actualAudioDurationSec={audio.actualAudioDurationSec}
+            studioAudioUrl={audio.studioAudioUrl}
+            studioAudioBuffer={audio.studioAudioBuffer}
+            onEnsureStudioAudio={audio.generateStudioAudioOnly}
+            onTogglePlay={audio.togglePlay}
+            onSeek={audio.seekTo}
+            onJumpToStory={audio.jumpToStory}
+            onSkipStory={audio.skipStory}
+            onUpdateStoryVisual={handleUpdateStoryVisual}
           />
         )}
 
@@ -203,8 +383,13 @@ export default function App() {
             segments={audio.segments}
             speed={audio.speed}
             activeStoryIndex={audio.activeStoryIndex}
+            isAiBalancing={isAiBalancing}
+            aiBalanceError={aiBalanceError}
+            onClearAiBalanceError={() => setAiBalanceError(null)}
             onPlayStory={audio.jumpToStory}
             onUpdateScriptLine={handleUpdateScriptLine}
+            onAutoBalance={handleAutoBalanceScript}
+            onAiBalance={handleAiBalanceScript}
           />
         )}
 
@@ -215,6 +400,9 @@ export default function App() {
               setCurateError(null);
               setIsCurateOpen(true);
             }}
+            onSwapCandidate={handleSwapCandidate}
+            onMoveStory={handleMoveStory}
+            onOpenBriefing={() => setActiveSection('briefing')}
           />
         )}
 

@@ -14,6 +14,7 @@ import {
 interface CachedAudio {
   url: string;
   durationSec: number;
+  arrayBuffer: ArrayBuffer;
 }
 
 export function useBriefingAudio(edition: BriefingEdition) {
@@ -26,6 +27,7 @@ export function useBriefingAudio(edition: BriefingEdition) {
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
   const [actualAudioDurationSec, setActualAudioDurationSec] = useState<number | null>(null);
   const [studioAudioUrl, setStudioAudioUrl] = useState<string | null>(null);
+  const [studioAudioBuffer, setStudioAudioBuffer] = useState<ArrayBuffer | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCacheRef = useRef<Map<string, CachedAudio>>(new Map());
@@ -86,16 +88,25 @@ export function useBriefingAudio(edition: BriefingEdition) {
     setIsPlaying(false);
   }, [clearTimers, stopBrowserSpeech]);
 
-  // Reset when edition changes
+  const narrationKey = useMemo(() => {
+    const text = buildFullNarrationText(edition);
+    let hash = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) | 0;
+    }
+    return `${edition.id}:${voice}:${text.length}:${hash}`;
+  }, [edition, voice]);
+
+  // Reset when edition, voice, or script narration changes
   useEffect(() => {
     stopAllPlayback();
     setCurrentTimeSec(0);
     setTtsError(null);
-    const key = `${edition.id}:${voice}`;
-    const cached = audioCacheRef.current.get(key);
+    const cached = audioCacheRef.current.get(narrationKey);
     setStudioAudioUrl(cached ? cached.url : null);
+    setStudioAudioBuffer(cached ? cached.arrayBuffer : null);
     setActualAudioDurationSec(cached ? cached.durationSec : null);
-  }, [edition.id, voice, stopAllPlayback]);
+  }, [narrationKey, stopAllPlayback]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -149,10 +160,10 @@ export function useBriefingAudio(edition: BriefingEdition) {
   );
 
   const ensureStudioAudio = useCallback(async (): Promise<CachedAudio | null> => {
-    const cacheKey = `${edition.id}:${voice}`;
-    const cached = audioCacheRef.current.get(cacheKey);
+    const cached = audioCacheRef.current.get(narrationKey);
     if (cached) {
       setStudioAudioUrl(cached.url);
+      setStudioAudioBuffer(cached.arrayBuffer);
       setActualAudioDurationSec(cached.durationSec);
       return cached;
     }
@@ -178,6 +189,7 @@ export function useBriefingAudio(edition: BriefingEdition) {
       for (let i = 0; i < byteChars.length; i += 1) {
         byteNums[i] = byteChars.charCodeAt(i);
       }
+      const arrayBuffer = byteNums.buffer.slice(0);
       const blob = new Blob([byteNums], { type: data.mimeType || 'audio/wav' });
       const url = URL.createObjectURL(blob);
 
@@ -189,9 +201,10 @@ export function useBriefingAudio(edition: BriefingEdition) {
         probe.addEventListener('error', () => resolve(estimatedTotalSec));
       });
 
-      const entry: CachedAudio = { url, durationSec };
-      audioCacheRef.current.set(cacheKey, entry);
+      const entry: CachedAudio = { url, durationSec, arrayBuffer };
+      audioCacheRef.current.set(narrationKey, entry);
       setStudioAudioUrl(url);
+      setStudioAudioBuffer(arrayBuffer);
       setActualAudioDurationSec(durationSec);
       return entry;
     } catch (err) {
@@ -201,7 +214,7 @@ export function useBriefingAudio(edition: BriefingEdition) {
     } finally {
       setIsSynthesizing(false);
     }
-  }, [edition, voice, estimatedTotalSec]);
+  }, [edition, voice, narrationKey, estimatedTotalSec]);
 
   const startStudioPlaybackFrom = useCallback(
     async (startSec: number) => {
@@ -412,9 +425,11 @@ export function useBriefingAudio(edition: BriefingEdition) {
     clearTtsError: () => setTtsError(null),
     currentTimeSec,
     effectiveTotalSec,
+    actualAudioDurationSec,
     activeStoryIndex,
     segments,
     studioAudioUrl,
+    studioAudioBuffer,
     togglePlay,
     seekTo,
     jumpToStory,

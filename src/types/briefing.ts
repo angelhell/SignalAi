@@ -1,3 +1,10 @@
+export type VisualMotif =
+  | 'throughput-bars'
+  | 'sandbox-graph'
+  | 'audio-spectrum'
+  | 'horizon-curve'
+  | 'schema-grid';
+
 export interface CuratedStory {
   id: string;
   rank: 1 | 2 | 3 | 4 | 5;
@@ -8,6 +15,23 @@ export interface CuratedStory {
   signalReason: string;
   sourceName: string;
   sourceUrl?: string;
+  visualMotif?: VisualMotif;
+  customImageUrl?: string;
+}
+
+export interface CandidateStory {
+  id: string;
+  category: string;
+  headline: string;
+  summary: string;
+  scriptLine: string;
+  signalReason: string;
+  sourceName: string;
+  sourceUrl?: string;
+  visualMotif?: VisualMotif;
+  customImageUrl?: string;
+  selected: boolean;
+  rankOrder: number;
 }
 
 export interface FilteredItem {
@@ -33,6 +57,7 @@ export interface BriefingEdition {
   introLine: string;
   outroLine: string;
   stories: CuratedStory[];
+  shortlist?: CandidateStory[];
   pipeline: PipelineStats;
   isLiveGenerated?: boolean;
 }
@@ -53,4 +78,4 @@ export interface TimedSegment {
 
 export type VoiceOption = 'Kore' | 'Charon' | 'Fenrir' | 'Zephyr' | 'Puck';
 export type AudioEngineMode = 'gemini-tts' | 'browser-speech';
-export type AppSection = 'briefing' | 'script' | 'pipeline' | 'archive';
+export type AppSection = 'briefing' | 'video' | 'script' | 'pipeline' | 'archive';
